@@ -1,4 +1,5 @@
-#include <LiquidCrystal.h>
+#include <Wire.h>
+#include "rgb_lcd.h"
 #include <Servo.h>
 #include <SPI.h>
 #include <MFRC522.h>
@@ -15,54 +16,90 @@ const int SS_PIN = 53;
 const int RST_PIN = 5;
 MFRC522 rfid(SS_PIN, RST_PIN);
 
-//  LCD 1602 (mode 4 bits) 
-const int rs = 22, en = 23, d4 = 24, d5 = 25, d6 = 26, d7 = 27;
-LiquidCrystal lcd(rs, en, d4, d5, d6, d7);
+//  LCD Grove 16x2 (Black on Yellow) V2.0 (I2C Mega : SDA=20, SCL=21) 
+rgb_lcd lcd;
 
 //  Barrière Servomoteur SG90 
 const int pinServo = 8;
 const int angleBarriereFermee = 90;
-const int angleBarriereOuverte = 180;
+const int angleBarriereOuverte = 170; // 170° au lieu de 180° pour éviter la butée mécanique du SG90
 const unsigned long delaiOuverture = 2500; // 2.5 s
+const unsigned long dureeMouvementServo = 500; // Détache le servo après mouvement pour éviter qu'il saute
 Servo barriereServo;
 
 //  Paramètres 
 const int totalPlaces = 3;
 const float seuilPresence = 30.0; // cm
+const int confirmationsRequises = 3; // Nb de mesures identiques avant de changer l'état (anti-clignotement)
 const unsigned long intervalleEnvoi = 500; // ms
 
 //  États 
 bool placeOccupee[3] = {false, false, false};
 bool placeReservee[3] = {false, false, false};
+bool ledEtat[3] = {false, false, false};
+int compteurPresence[3] = {0, 0, 0};
+int compteurAbsence[3] = {0, 0, 0};
+
 bool barriereOuverte = false;
 unsigned long heureOuverture = 0;
+unsigned long heureMouvementServo = 0;
+bool servoActif = false;
+
 unsigned long dernierBadgeDetecte = 0;
 unsigned long dernierEnvoi = 0;
 String bufferSerie = "";
 
+// Cache pour éviter de rafraîchir le LCD inutilement
+int dernierPlacesLibres = -1;
+bool dernierBarriereOuverte = false;
+bool dernierOccupee[3] = {false, false, false};
+bool dernierReservee[3] = {false, false, false};
+
 void setup() {
   Serial.begin(9600);
 
+  // État initial des LEDs : éteint en dehors de la boucle
   for (int i = 0; i < 3; i++) {
     pinMode(trigPins[i], OUTPUT);
     pinMode(echoPins[i], INPUT);
     pinMode(ledPins[i], OUTPUT);
+    ledEtat[i] = false;
     digitalWrite(ledPins[i], LOW);
   }
 
-  SPI.begin();
-  rfid.PCD_Init();
-
-  barriereServo.attach(pinServo);
-  fermerBarriere();
-
+  // Initialisation LCD Grove I2C
   lcd.begin(16, 2);
   lcd.clear();
   lcd.setCursor(0, 0);
   lcd.print("SmartSpot");
   lcd.setCursor(0, 1);
   lcd.print("Initialisation..");
+
+  // Initialisation RFID MFRC522 + diagnostic
+  SPI.begin();
+  rfid.PCD_Init();
+  rfid.PCD_SetAntennaGain(rfid.RxGain_max);
+  byte versionRFID = rfid.PCD_ReadRegister(rfid.VersionReg);
+  bool rfidOK = (versionRFID != 0x00 && versionRFID != 0xFF);
+
+  Serial.print("{\"event\":\"rfid_init\",\"ok\":");
+  Serial.print(rfidOK ? "true" : "false");
+  Serial.print(",\"version\":\"0x");
+  Serial.print(versionRFID, HEX);
+  Serial.println("\"}");
+
+  delay(800);
+  lcd.setCursor(0, 1);
+  if (rfidOK) {
+    lcd.print("RFID: OK        ");
+  } else {
+    lcd.print("RFID: ERREUR    ");
+  }
+
+  // Initialisation Servomoteur
+  fermerBarriere();
   delay(1000);
+
   lcd.clear();
 }
 
@@ -70,18 +107,35 @@ void loop() {
   // 1. Lire les commandes venant du site web (réservations)
   lireCommandesSerie();
 
-  // 2. Mesurer les 3 places (avec pause anti-interférence)
+  // 2. Mesurer les 3 places avec filtrage anti-rebond (évite le clignotement des LEDs)
   int placesPrises = 0;
   for (int i = 0; i < 3; i++) {
     float dist = mesurerDistance(trigPins[i], echoPins[i]);
-    placeOccupee[i] = (dist > 0 && dist < seuilPresence);
+    bool detectionBrute = (dist > 0 && dist < seuilPresence);
+
+    if (detectionBrute) {
+      compteurPresence[i]++;
+      compteurAbsence[i] = 0;
+      if (compteurPresence[i] >= confirmationsRequises) {
+        placeOccupee[i] = true;
+      }
+    } else {
+      compteurAbsence[i]++;
+      compteurPresence[i] = 0;
+      if (compteurAbsence[i] >= confirmationsRequises) {
+        placeOccupee[i] = false;
+      }
+    }
 
     // Une place est prise si elle est occupée physiquement OU réservée sur le site
     bool prise = placeOccupee[i] || placeReservee[i];
-    digitalWrite(ledPins[i], prise ? HIGH : LOW);
+    if (prise != ledEtat[i]) {
+      ledEtat[i] = prise;
+      digitalWrite(ledPins[i], prise ? HIGH : LOW);
+    }
 
     if (prise) placesPrises++;
-    delay(25);
+    delay(35); // Pause anti-interférence entre capteurs ultrasons
   }
 
   int placesLibres = totalPlaces - placesPrises;
@@ -89,8 +143,9 @@ void loop() {
   // 3. Gérer le badge RFID et la fermeture automatique non bloquante
   gererBadgeRFID(placesLibres);
   gererFermetureBarriere();
+  gererReposServo();
 
-  // 4. Mettre à jour le LCD sans scintillement
+  // 4. Mettre à jour le LCD uniquement si l'affichage change
   afficherLCD(placesLibres);
 
   // 5. Envoyer l'état au site web périodiquement
@@ -141,19 +196,36 @@ void gererBadgeRFID(int placesLibres) {
 }
 
 void ouvrirBarriere() {
+  if (!barriereServo.attached()) {
+    barriereServo.attach(pinServo);
+  }
   barriereServo.write(angleBarriereOuverte);
   barriereOuverte = true;
   heureOuverture = millis();
+  heureMouvementServo = millis();
+  servoActif = true;
 }
 
 void fermerBarriere() {
+  if (!barriereServo.attached()) {
+    barriereServo.attach(pinServo);
+  }
   barriereServo.write(angleBarriereFermee);
   barriereOuverte = false;
+  heureMouvementServo = millis();
+  servoActif = true;
 }
 
 void gererFermetureBarriere() {
   if (barriereOuverte && (millis() - heureOuverture >= delaiOuverture)) {
     fermerBarriere();
+  }
+}
+
+void gererReposServo() {
+  if (servoActif && (millis() - heureMouvementServo >= dureeMouvementServo)) {
+    barriereServo.detach();
+    servoActif = false;
   }
 }
 
@@ -190,10 +262,25 @@ void envoyerEtatSerie(int placesPrises, int placesLibres) {
 }
 
 void afficherLCD(int placesLibres) {
+  bool change = (placesLibres != dernierPlacesLibres) || (barriereOuverte != dernierBarriereOuverte);
+  for (int i = 0; i < 3; i++) {
+    if (placeOccupee[i] != dernierOccupee[i] || placeReservee[i] != dernierReservee[i]) {
+      change = true;
+    }
+  }
+  if (!change) return;
+
+  dernierPlacesLibres = placesLibres;
+  dernierBarriereOuverte = barriereOuverte;
+  for (int i = 0; i < 3; i++) {
+    dernierOccupee[i] = placeOccupee[i];
+    dernierReservee[i] = placeReservee[i];
+  }
+
   lcd.setCursor(0, 0);
   lcd.print("Libres: ");
   lcd.print(placesLibres);
-  lcd.print("   Bar:");
+  lcd.print("  Bar:");
   lcd.print(barriereOuverte ? "O " : "F ");
 
   lcd.setCursor(0, 1);
