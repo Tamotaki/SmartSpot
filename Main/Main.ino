@@ -5,8 +5,8 @@
 #include <MFRC522.h>
 
 //  Capteurs ultrasons HC-SR04 
-const int trigPins[3] = {11, 9, 45};
-const int echoPins[3] = {10, 46, 44};
+const int trigPins[3] = {11, 9, 7};
+const int echoPins[3] = {10, 8, 6};
 
 //  LEDs d'état par place (allumée = occupée ou réservée) 
 const int ledPins[3] = {30, 31, 32};
@@ -20,7 +20,7 @@ MFRC522 rfid(SS_PIN, RST_PIN);
 rgb_lcd lcd;
 
 //  Barrière Servomoteur SG90 
-const int pinServo = 8;
+const int pinServo = 46;
 const int angleBarriereFermee = 90;
 const int angleBarriereOuverte = 170; // 170° au lieu de 180° pour éviter la butée mécanique du SG90
 const unsigned long delaiOuverture = 2500; // 2.5 s
