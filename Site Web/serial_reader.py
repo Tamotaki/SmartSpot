@@ -23,7 +23,7 @@ import serial.tools.list_ports
 
 import os
 
-FLASK_BASE = os.environ.get('SMARTSPOT_URL', 'http://localhost:5000')
+FLASK_BASE = os.environ.get('SMARTSPOT_URL', 'http://localhost:5001')
 FLASK_UPDATE_URL = f'{FLASK_BASE}/api/update_place'
 FLASK_PLACES_URL = f'{FLASK_BASE}/api/places'
 BAUD_RATE = 9600

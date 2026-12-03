@@ -22,7 +22,7 @@ Lancer l'appli :
 
 python app.py
 
-Puis ouvrir http://localhost:5000
+Puis ouvrir http://localhost:5001
 
 
 Mode simulation (sans Arduino), dans un second terminal :
