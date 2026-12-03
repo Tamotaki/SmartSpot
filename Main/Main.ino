@@ -8,7 +8,7 @@
 const int trigPins[3] = {11, 9, 7};
 const int echoPins[3] = {10, 8, 6};
 
-//  LEDs d'état par place (allumée = occupée ou réservée) 
+//  LEDs d'état par place (allumée = libre, éteinte = occupée ou réservée) 
 const int ledPins[3] = {30, 31, 32};
 
 //  Lecteur RFID MFRC522 (SPI Mega : 50=MISO, 51=MOSI, 52=SCK, 53=SS) 
@@ -36,7 +36,7 @@ const unsigned long intervalleEnvoi = 500; // ms
 //  États 
 bool placeOccupee[3] = {false, false, false};
 bool placeReservee[3] = {false, false, false};
-bool ledEtat[3] = {false, false, false};
+bool ledEtat[3] = {true, true, true};
 int compteurPresence[3] = {0, 0, 0};
 int compteurAbsence[3] = {0, 0, 0};
 
@@ -58,13 +58,13 @@ bool dernierReservee[3] = {false, false, false};
 void setup() {
   Serial.begin(9600);
 
-  // État initial des LEDs : éteint en dehors de la boucle
+  // État initial des LEDs : allumé par défaut (places libres au démarrage)
   for (int i = 0; i < 3; i++) {
     pinMode(trigPins[i], OUTPUT);
     pinMode(echoPins[i], INPUT);
     pinMode(ledPins[i], OUTPUT);
-    ledEtat[i] = false;
-    digitalWrite(ledPins[i], LOW);
+    ledEtat[i] = true;
+    digitalWrite(ledPins[i], HIGH);
   }
 
   // Initialisation LCD Grove I2C
@@ -129,9 +129,10 @@ void loop() {
 
     // Une place est prise si elle est occupée physiquement OU réservée sur le site
     bool prise = placeOccupee[i] || placeReservee[i];
-    if (prise != ledEtat[i]) {
-      ledEtat[i] = prise;
-      digitalWrite(ledPins[i], prise ? HIGH : LOW);
+    bool libre = !prise;
+    if (libre != ledEtat[i]) {
+      ledEtat[i] = libre;
+      digitalWrite(ledPins[i], libre ? HIGH : LOW);
     }
 
     if (prise) placesPrises++;
