@@ -2,9 +2,21 @@ from flask import Flask, jsonify, render_template, request, redirect, url_for, s
 from werkzeug.middleware.proxy_fix import ProxyFix
 import sqlite3
 import os
+import sys
 from datetime import datetime
 
-app = Flask(__name__)
+if getattr(sys, 'frozen', False):
+    BUNDLE_DIR = sys._MEIPASS
+    DATA_DIR = os.path.dirname(sys.executable)
+else:
+    BUNDLE_DIR = os.path.dirname(os.path.abspath(__file__))
+    DATA_DIR = BUNDLE_DIR
+
+app = Flask(
+    __name__,
+    template_folder=os.path.join(BUNDLE_DIR, 'templates'),
+    static_folder=os.path.join(BUNDLE_DIR, 'static'),
+)
 app.secret_key = os.environ.get('SMARTSPOT_SECRET', 'smartspot_secret_2024')
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 # Recharge les templates HTML à chaque requête (sinon Flask les met en cache quand Debug est désactivé)
@@ -12,7 +24,7 @@ app.config['TEMPLATES_AUTO_RELOAD'] = True
 # Désactive la mise en cache des fichiers statiques (CSS/JS) par le navigateur
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
 
-DB_PATH = os.path.join(os.path.dirname(__file__), 'smartspot.db')
+DB_PATH = os.path.join(DATA_DIR, 'smartspot.db')
 
 def get_db():
     conn = sqlite3.connect(DB_PATH)

@@ -33,3 +33,18 @@ python serial_reader.py --sim
 Avec un vrai Arduino :
 
 python serial_reader.py
+
+
+Lanceur tout-en-un (Site + BDD + Cloudflared + Arduino en une seule commande) :
+
+python launcher.py
+
+Options utiles :
+  python launcher.py --port /dev/cu.usbmodem1101   (forcer le port série)
+  python launcher.py --sim                          (mode simulation sans Arduino)
+
+
+Générer / récupérer l'exécutable Windows portable (SmartSpot.exe) :
+- Depuis Windows : double-cliquer sur build_exe.bat (génère dist\SmartSpot.exe avec cloudflared intégré).
+- Depuis macOS / Linux : pousser sur GitHub (branche main) puis télécharger l'artifact "SmartSpot-Windows-Portable" dans l'onglet Actions.
+- Au lancement, SmartSpot.exe crée/réutilise smartspot.db dans le même dossier, démarre le site, la liaison Arduino et le tunnel Cloudflared, puis affiche clairement l'URL publique dans la console.

@@ -1,0 +1,50 @@
+name: Build SmartSpot Portable (.exe)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Site Web/**'
+      - '.github/workflows/build-windows.yml'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies and PyInstaller
+        working-directory: Site Web
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Download cloudflared (Windows amd64)
+        working-directory: Site Web
+        run: |
+          curl.exe -L -o cloudflared.exe https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
+
+      - name: Build SmartSpot.exe with PyInstaller
+        working-directory: Site Web
+        run: |
+          pyinstaller --noconfirm --onefile --console --name SmartSpot `
+            --add-data "templates;templates" `
+            --add-data "static;static" `
+            --add-binary "cloudflared.exe;." `
+            --hidden-import=serial.tools.list_ports `
+            launcher.py
+
+      - name: Upload SmartSpot.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartSpot-Windows-Portable
+          path: Site Web/dist/SmartSpot.exe

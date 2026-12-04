@@ -4,8 +4,10 @@ Exécuter ce fichier une seule fois : python database.py
 """
 import sqlite3
 import os
+import sys
 
-DB_PATH = os.path.join(os.path.dirname(__file__), 'smartspot.db')
+DATA_DIR = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(DATA_DIR, 'smartspot.db')
 
 def init_db():
     conn = sqlite3.connect(DB_PATH)

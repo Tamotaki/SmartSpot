@@ -29,7 +29,7 @@ Servo barriereServo;
 
 //  Paramètres 
 const int totalPlaces = 3;
-const float seuilPresence = 30.0; // cm
+const float seuilPresence = 10.0; // cm
 const int confirmationsRequises = 3; // Nb de mesures identiques avant de changer l'état (anti-clignotement)
 const unsigned long intervalleEnvoi = 500; // ms
 
